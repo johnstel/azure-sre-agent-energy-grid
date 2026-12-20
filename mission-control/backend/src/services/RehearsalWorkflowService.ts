@@ -175,7 +175,8 @@ function validateEvidencePath(candidatePath: string | undefined): string[] {
   if (normalized.startsWith('/')) {
     errors.push(`Evidence path must be repo-relative, not absolute: ${candidatePath}`);
   }
-  if (normalized.includes('..')) {
+  const pathSegments = normalized.split('/').filter(Boolean);
+  if (pathSegments.includes('..')) {
     errors.push(`Evidence path must not traverse parent directories: ${candidatePath}`);
   }
   if (!normalized.startsWith('docs/evidence/')) {
@@ -196,15 +197,21 @@ async function resolveEvidencePath(candidatePath: string | undefined): Promise<s
   }
 
   const repositoryRoot = getRepositoryRoot();
+  const allowedEvidenceRoot = resolve(repositoryRoot, 'docs/evidence');
+  const realAllowedEvidenceRoot = await realpath(allowedEvidenceRoot).catch(() => allowedEvidenceRoot);
   const absolutePath = resolve(repositoryRoot, normalized);
-  const realRepositoryRoot = await realpath(repositoryRoot).catch(() => repositoryRoot);
+  const relativeToAllowedRoot = relative(realAllowedEvidenceRoot, absolutePath);
+  if (relativeToAllowedRoot.startsWith('..') || isAbsolute(relativeToAllowedRoot)) {
+    throw new Error(`Evidence path escapes allowed evidence root: ${candidatePath}`);
+  }
+
   let currentPath = absolutePath;
   while (true) {
     try {
       const realCurrentPath = await realpath(currentPath);
-      const relativePath = relative(realRepositoryRoot, realCurrentPath);
+      const relativePath = relative(realAllowedEvidenceRoot, realCurrentPath);
       if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
-        throw new Error(`Evidence path escapes repository root: ${candidatePath}`);
+        throw new Error(`Evidence path escapes allowed evidence root: ${candidatePath}`);
       }
       return absolutePath;
     } catch (error) {
